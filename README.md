@@ -60,58 +60,60 @@ cd text-conv
 ```lua
 o.bind("SHIFT + PAUSE", "Сменить раскладку выделенного", "/home/<you>/.local/bin/text-conv layout", { release = true })
 o.bind("SHIFT + BREAK", "Сменить раскладку выделенного", "/home/<you>/.local/bin/text-conv layout", { release = true })
-o.bind("CTRL + PAUSE", "Инвертировать регистр выделенного", "/home/<you>/.local/bin/text-conv case", { release = true })
-o.bind("CTRL + BREAK", "Инвертировать регистр выделенного", "/home/<you>/.local/bin/text-conv case", { release = true })
+o.bind("CTRL + code:127", "Инвертировать регистр выделенного", "/home/<you>/.local/bin/text-conv case")
+o.bind("CTRL + code:419", "Инвертировать регистр выделенного", "/home/<you>/.local/bin/text-conv case")
 ```
 
-Классический `hyprland.conf` (не Omarchy-обвязка, а обычный Hyprland — без Lua):
+Классический `hyprland.conf` для версий Hyprland с поддержкой этого формата:
 
 ```ini
 bindr = SHIFT, Pause, exec, /home/<you>/.local/bin/text-conv layout
 bindr = SHIFT, Break, exec, /home/<you>/.local/bin/text-conv layout
-bindr = CTRL,  Pause, exec, /home/<you>/.local/bin/text-conv case
-bindr = CTRL,  Break, exec, /home/<you>/.local/bin/text-conv case
+bind = CTRL, code:127, exec, /home/<you>/.local/bin/text-conv case
+bind = CTRL, code:419, exec, /home/<you>/.local/bin/text-conv case
 ```
 
-Почему дублируется `PAUSE` и `BREAK`: в XKB клавиша `<PAUS>` объявлена как
-`[ Pause, Break ]` с `PC_CONTROL_LEVEL2`, то есть с зажатым Shift она отдаёт
-keysym `Break`, и биндинг только на `PAUSE` не сработает.
+Для смены раскладки биндинги `Shift+Pause` и `Shift+Break` срабатывают при
+отпускании. Это даёт время отпустить Shift перед отправкой `Ctrl+C` через
+`wtype`: в Chrome под XWayland зажатый Shift превращает его в `Ctrl+Shift+C`
+и открывает DevTools. Оставьте точные модификаторы: с `ignore_mods` на одно
+нажатие могут сработать обе операции.
 
-Почему на отпускание и почему **без** `ignore_mods`:
+`Ctrl+Pause` срабатывает **при нажатии**, пока Ctrl ещё зажат. Биндинги
+сопоставляются по физическим кодам XKB для Pause (`127`) и отдельного
+Break (`419`), поэтому результат не зависит от символа, который выдаёт
+клавиатура при зажатом Ctrl.
 
-- нажатие обрабатывается на отпускании клавиши, потому что свитчер копирует
-  выделение инъекцией `Ctrl+C`, а пока Shift зажат физически, Chrome/Chromium
-  получает `Ctrl+Shift+C` = «Inspect element». На отпускании модификатор уже снят;
-- `ignore_mods` заставил бы Hyprland вообще не сверять модификаторы
-  (`KeybindManager.cpp`: `modmask != k->modmask && !k->ignoreMods`), и тогда на
-  одно нажатие проходят **оба** биндинга — раскладка и регистр затирают друг
-  друга, и видно то «смену регистра вместо раскладки», то «капслок». С точными
-  модификаторами на нажатие срабатывает ровно один биндинг.
-- регистр висит на **Ctrl**, а не на Alt, потому что модификатор хоткея физически
-  зажат, пока идёт вставка: `Ctrl+V` доезжает до приложения как `Ctrl+Alt+V`, а
-  это уже чужой шорткат (в Hermes — голосовой чат «Скажите stop…», в редакторах —
-  «вставить без форматирования»). Ctrl в `Ctrl+V` уже есть, поэтому его «утечка»
-  ничего не меняет. С Shift та же логика: у `Shift+Pause` вставка уходит как
-  `Ctrl+Shift+V` (вставка простым текстом), а копирование в Chrome/Chromium —
-  как `Ctrl+Shift+C`, поэтому для браузеров свитчер сначала берёт PRIMARY.
+Ctrl выбран из-за вставки через `wtype`. Удержанный Alt превращал `Ctrl+V`
+в `Ctrl+Alt+V` и запускал голосовой чат Hermes. Ctrl уже входит в сочетания
+копирования и вставки. Сам `Alt+Pause` может быть свободен в Hyprland.
 
 После правки: `hyprctl reload && hyprctl configerrors`.
 
 ## Использование
 
 1. Выделите текст мышью (или `Ctrl+A`, `Shift+стрелки`) — либо просто поставьте
-   курсор после слова, тогда скрипт возьмёт слово слева.
+   курсор после слова, тогда скрипт попробует взять слово слева. В Codex
+   выделение обязательно.
 2. `Shift+Pause` — сменить раскладку, `Ctrl+Pause` — инвертировать регистр.
 
 ## Как это работает
 
-Скрипт без демона и без чтения клавиатуры:
+В десктопном Codex (класс окна `chatgpt`) Hyprland отправляет `Ctrl+Insert`
+для копирования и `Ctrl+V` для вставки прямо в активное окно через Lua
+`hl.dsp.send_shortcut`. Это требует Hyprland с Lua API. Оба сочетания
+отправляются с явно заданным Ctrl: ждать отпускания Shift не нужно, а
+`Ctrl+Shift+C` в Codex копирует путь рабочей папки. При смене окна отправка
+отменяется. Если копирование не изменило буфер, скрипт завершает попытку.
+
+В остальных приложениях скрипт работает так:
 
 1. Определяет активное окно (`hyprctl activewindow`, без `-j` — импорт `json`
    стоит 10 мс) и решает, терминал это или нет.
-2. Запоминает текущий буфер и жмёт `Ctrl+C` (`Ctrl+Shift+C` в терминалах) —
-   модификаторы хоткея отпускает тем же вызовом `wtype` (иначе при зажатом
-   Shift это `Ctrl+Shift+C`, а в Chrome это «inspect element»).
+2. Запоминает текущий буфер. В браузерах сначала проверяет PRIMARY, затем
+   при необходимости ждёт 150 мс. Для копирования отправляет `Ctrl+C`
+   (`Ctrl+Shift+C` в терминалах). Тот же вызов `wtype` отпускает виртуальные
+   модификаторы. Физически удержанный Shift может изменить сочетание.
 3. Ждёт, пока буфер изменится (опрос каждые 8 мс): новое содержимое и есть
    выделение. Не изменилось — повторяет аккорд, затем читает PRIMARY-выделение
    (спасает в Electron/Chromium, где синтетический `Ctrl+C` игнорируется),
@@ -165,12 +167,14 @@ printf 'Ghbdtn' | ~/.local/bin/text-conv layout --stdin   # проверка к�
 ok case: 'sdf' -> 'SDF' | 142 ms via=clip | win=7 copy=42 grab=54 sent2=93 paste=142
 ```
 
-`via=clip` — текст пришёл из `Ctrl+C`, `clip2` — со второй попытки,
+`via=clip` — текст пришёл из `Ctrl+C` или `Ctrl+Insert` в Codex,
+`clip2` — со второй попытки,
 `primary` — из PRIMARY-выделения, `word` — выделили слово слева от курсора.
 
 ## Проверено
 
-Omarchy (Hyprland, Wayland): Chromium (поля ввода), Electron-чаты, `foot`
+Omarchy (Hyprland, Wayland): десктопный Codex под XWayland (обе операции
+в поле ввода), Chromium (поля ввода), Electron-чаты, `foot`
 (терминальная ветка), Omarchy shell. Скрипт зависит от `hyprctl` и
 `wl-clipboard`, поэтому на GNOME/KDE заработает только после замены определения
 активного окна.

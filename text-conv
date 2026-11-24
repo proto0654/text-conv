@@ -64,7 +64,7 @@ TRANS = {"en->ru": str.maketrans(EN_RU), "ru->en": str.maketrans(RU_EN)}
 # отпуститься. Пауза платится лишь в браузерах, остальные окна не тормозятся.
 BROWSER_HINTS = (
     "chrome", "chromium", "brave", "vivaldi", "opera", "edge",
-    "electron", "code", "cursor", "slack", "discord",
+    "electron", "code", "cursor", "slack", "discord", "chatgpt",
 )
 BROWSER_MOD_DELAY = 0.15
 
@@ -146,18 +146,24 @@ def transform(text, mode):
 
 # --- работа с буфером обмена -------------------------------------------------
 
-def active_window():
-    """Классы активного окна одной строкой — без `-j`, чтобы не тянуть json
-    на старте (его импорт стоит ~10 мс из ~190 мс нажатия)."""
+def focused_window():
+    """Адрес и классы окна из одного вызова Hyprland."""
     r = run(["hyprctl", "activewindow"])
     if not r or r.returncode != 0:
-        return ""
+        return "", ""
     out = []
+    address = ""
     for line in (r.stdout or b"").decode("utf-8", "replace").splitlines():
         key, _, val = line.strip().partition(":")
-        if key in ("class", "initialClass"):
+        if key.startswith("Window "):
+            address = key.split()[1]
+        elif key in ("class", "initialClass"):
             out.append(val.strip().lower())
-    return " ".join(out)
+    return address, " ".join(out)
+
+
+def active_window():
+    return focused_window()[1]
 
 
 def read_clip():
@@ -178,7 +184,7 @@ def write_clip(data):
     if not isinstance(data, bytes):
         data = data.encode("utf-8")
     # тихо: wl-copy форкает демона, который держит унаследованные пайпы открытыми
-    return run(["wl-copy"], data=data, timeout=6, quiet=True)
+    return run(["wl-copy", "--type", "text/plain;charset=utf-8"], data=data, timeout=6, quiet=True)
 
 
 def set_clip(data, timeout=1.5):
@@ -197,6 +203,27 @@ def set_clip(data, timeout=1.5):
             return True
     log("clip not confirmed: %r" % (want[:40],))
     return False
+
+
+def codex_chord(key, address):
+    """Передать Ctrl+клавишу активному окну, даже если физически зажат Shift."""
+    address = address.removeprefix("0x")
+    if not address or any(ch not in "0123456789abcdef" for ch in address.lower()):
+        return False
+    # XKB-коды Insert и V работают при любой активной раскладке.
+    keycode = {"Insert": 118, "v": 55}[key]
+    command = (
+        'local window = hl.get_active_window(); '
+        'if not window or tostring(window.address):gsub("^0x", "") ~= "%s" '
+        'then error("text-conv: focus changed") end; '
+        'hl.dispatch(hl.dsp.send_shortcut({mods="CTRL", key="code:%d", window=window}))'
+        % (address, keycode)
+    )
+    result = run(["hyprctl", "eval", command])
+    if result is None or result.returncode != 0:
+        log("Codex shortcut failed: %s" % key)
+        return False
+    return True
 
 
 def send_chord(key, terminal=False, shift=False, release_mods=False):
@@ -302,7 +329,9 @@ def do_convert(mode):
     def mark(name):
         marks.append("%s=%.0f" % (name, (time.time() - t0) * 1000))
 
-    klass = active_window()
+    address, klass = focused_window()
+    codex = "chatgpt" in klass.split()
+
     terminal = any(h in klass for h in TERMINAL_HINTS)
     log("mode=%s class=%r terminal=%s" % (mode, klass, terminal))
     mark("win")
@@ -333,7 +362,7 @@ def do_convert(mode):
     # 0. В браузерах и Electron сначала PRIMARY-выделение: инъекция не нужна,
     #    значит и Ctrl+Shift+C с открытием DevTools случиться не может.
     browser = any(hint in klass for hint in BROWSER_HINTS)
-    if browser:
+    if browser and not codex:
         prim = read_primary()
         if prim:
             pasted = prim
@@ -345,9 +374,14 @@ def do_convert(mode):
     #    Ctrl+Shift+C (в Chrome это «inspect element»). Поэтому в браузерах
     #    сначала ждём, чтобы Shift отпустили, и только потом жмём.
     if pasted is None:
-        if browser:
-            time.sleep(BROWSER_MOD_DELAY)
-        send_chord("c", terminal=terminal, release_mods=True)
+        if codex:
+            # Ctrl+Shift+C в Codex копирует путь проекта. Ctrl+Insert копирует текст.
+            if not codex_chord("Insert", address):
+                return 0
+        else:
+            if browser:
+                time.sleep(BROWSER_MOD_DELAY)
+            send_chord("c", terminal=terminal, release_mods=True)
         mark("copy")
         pasted = grab()
         mark("grab")
@@ -355,7 +389,7 @@ def do_convert(mode):
             how = "clip"
 
     # 1b) вторая попытка: аккорд мог не дойти (фокус, порядок событий)
-    if pasted is None:
+    if pasted is None and not codex:
         dbg("retry copy")
         time.sleep(0.05)
         send_chord("c", terminal=terminal, release_mods=True)
@@ -366,7 +400,7 @@ def do_convert(mode):
 
     # 2) выделение мышью: Electron/Chromium отдаёт его в PRIMARY, а Ctrl+C иногда
     #    не срабатывает, поэтому читаем первичное выделение напрямую
-    if pasted is None:
+    if pasted is None and not codex:
         prim = read_primary()
         if prim:
             dbg("primary: %r" % (prim[:60],))
@@ -375,7 +409,7 @@ def do_convert(mode):
         mark("prim")
 
     # 3) ничего не выделено — берём слово слева от курсора
-    if pasted is None and not terminal:
+    if pasted is None and not terminal and not codex:
         dbg("no selection, selecting word to the left")
         select_word_left()
         time.sleep(0.05)
@@ -410,7 +444,13 @@ def do_convert(mode):
             notify("Не удалось записать буфер обмена")
             return 0
     mark("sent2")
-    send_chord("v", terminal=terminal)
+    if codex:
+        if not codex_chord("v", address):
+            if read_clip() == out.encode("utf-8"):
+                write_clip(original)
+            return 0
+    else:
+        send_chord("v", terminal=terminal)
     mark("paste")
 
     # раскладку системы ставим на тот язык, в который сконвертировали
@@ -439,7 +479,7 @@ def do_convert(mode):
         [
             "sh",
             "-c",
-            'sleep 1.5; wl-paste -n > "$3"; cmp -s "$3" "$2" && wl-copy < "$1";'
+            'sleep 1.5; wl-paste -n --type text > "$3"; cmp -s "$3" "$2" && wl-copy < "$1";'
             ' rm -f "$1" "$2" "$3"',
             "sh",
             old_file,

@@ -24,13 +24,13 @@ esac
 
 cat <<EOF
 
-Добавьте в ~/.config/hypr/bindings.lua (release = true, без ignore_mods —
-иначе на одно нажатие сработают оба биндинга):
+Добавьте в ~/.config/hypr/bindings.lua (Shift — при отпускании, Ctrl — при
+нажатии; для обеих комбинаций действуют точные модификаторы):
 
   o.bind("SHIFT + PAUSE", "Сменить раскладку выделенного", "$target/text-conv layout", { release = true })
   o.bind("SHIFT + BREAK", "Сменить раскладку выделенного", "$target/text-conv layout", { release = true })
-  o.bind("CTRL + PAUSE", "Инвертировать регистр выделенного", "$target/text-conv case", { release = true })
-  o.bind("CTRL + BREAK", "Инвертировать регистр выделенного", "$target/text-conv case", { release = true })
+  o.bind("CTRL + code:127", "Инвертировать регистр выделенного", "$target/text-conv case")
+  o.bind("CTRL + code:419", "Инвертировать регистр выделенного", "$target/text-conv case")
 
 Затем: hyprctl reload && hyprctl configerrors
 EOF
