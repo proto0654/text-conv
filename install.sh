@@ -32,5 +32,12 @@ cat <<EOF
   o.bind("CTRL + code:127", "Инвертировать регистр выделенного", "$target/text-conv case")
   o.bind("CTRL + code:419", "Инвертировать регистр выделенного", "$target/text-conv case")
 
+В терминале эти биндинги не работают (выделение там не редактируется). Для TUI:
+
+  bash:   source $here/integrations/readline.bash   (добавить в ~/.bashrc)
+          Ctrl+Shift+F1 — раскладка слова под курсором, Ctrl+F1 — регистр
+  Hermes: git apply $here/integrations/hermes-tui-keys.patch
+          в ~/.hermes/hermes-agent, затем перезапустить CLI
+
 Затем: hyprctl reload && hyprctl configerrors
 EOF

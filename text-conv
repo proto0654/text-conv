@@ -11,6 +11,14 @@
   --stdin  не трогать буфер обмена, читать текст из stdin и печатать результат
            (для отладки и тестов)
 
+  --buffer править строку ввода приложения: текст целиком на stdin, курсор в
+           --point N, выделение от --anchor M; печатает новую строку, --switch
+           переключает системную раскладку. Ничего не печатает и выходит 3,
+           если менять нечего. Так работают клавиши в TUI (bash, Hermes CLI).
+
+В окне терминала обычный режим (без --buffer) намеренно ничего не делает:
+выделение там терминальное, вставка идёт в курсор, и заменить выделение нельзя.
+
 Как работает без автодетекта: запоминаем текущий буфер, жмём «копировать»
 (Ctrl+C, а в терминалах Ctrl+Shift+C) и ждём, пока содержимое буфера изменится —
 это и есть выделенный текст. Не изменилось = копирование не прошло: смотрим
@@ -71,6 +79,9 @@ BROWSER_MOD_DELAY = 0.15
 TERMINAL_HINTS = (
     "alacritty", "foot", "kitty", "ghostty", "wezterm",
     "konsole", "xterm", "urxvt", "tilix", "term",
+    # herdr — не эмулятор, а мультиплексор в Ghostty: класс окна
+    # org.omarchy.herdr ни одного слова из списка выше не содержит.
+    "herdr",
 )
 
 LOG = "/tmp/text-conv.log"
@@ -142,6 +153,36 @@ def transform(text, mode):
     if out == text:
         return None, "нечего менять (%s)" % how
     return out, how
+
+
+def prepare_buffer_edit(text, point, mode, anchor=None):
+    """Правка строки ввода приложения (readline/prompt_toolkit) без буфера обмена.
+
+    Возвращает (new_text, direction) или None. Меняется только слово, касающееся
+    курсора (или выделение anchor..point). Длина обязана сохраниться: иначе
+    поедут курсор и выделение. Результат обязан быть обратимым тем же тоглом —
+    иначе @ -> " -> Э или Straße -> sTRASSE -> Strasse тихо портили бы текст.
+    """
+    if mode not in TOGGLES or not 0 <= point <= len(text):
+        return None
+    if anchor is not None and 0 <= anchor <= len(text):
+        lo, hi = (anchor, point) if anchor <= point else (point, anchor)
+    else:
+        lo = hi = point
+        while lo and not text[lo - 1].isspace():
+            lo -= 1
+        while hi < len(text) and not text[hi].isspace():
+            hi += 1
+    old = text[lo:hi]
+    if not old:
+        return None
+    out, how = transform(old, mode)
+    if out is None or len(out) != len(old):
+        return None
+    back, _ = transform(out, mode)
+    if back != old:
+        return None
+    return text[:lo] + out + text[hi:], how
 
 
 # --- работа с буфером обмена -------------------------------------------------
@@ -284,6 +325,38 @@ def switch_keyboard_layout(direction):
         dbg("layout %s -> %s (%d)" % (name, target, idx))
 
 
+def buffer_mode(mode, argv):
+    """Правка строки ввода приложения: текст целиком на stdin, курсор в --point.
+
+    Печатает новую строку и выходит 0. Ничего не печатает и выходит 3, если
+    менять нечего или правка необратима: вызывающий (readline) оставляет строку.
+    """
+
+    def opt(name):
+        if name in argv:
+            i = argv.index(name)
+            if i + 1 < len(argv):
+                try:
+                    return int(argv[i + 1])
+                except ValueError:
+                    return None
+        return None
+
+    point = opt("--point")
+    if point is None:
+        print("--buffer требует --point N", file=sys.stderr)
+        return 2
+    edit = prepare_buffer_edit(sys.stdin.read(), point, mode, opt("--anchor"))
+    if edit is None:
+        log("buffer noop: mode=%s point=%d" % (mode, point))
+        return 3
+    out, direction = edit
+    if mode == "layout" and "--switch" in argv:
+        switch_keyboard_layout(direction)
+    sys.stdout.write(out)
+    return 0
+
+
 def main():
     argv = [a for a in sys.argv[1:]]
     if not argv or argv[0] in ("-h", "--help"):
@@ -294,6 +367,8 @@ def main():
         print(__doc__, file=sys.stderr)
         print("неизвестный режим: %r (есть: %s)" % (mode, ", ".join(TOGGLES)), file=sys.stderr)
         return 2
+    if "--buffer" in argv:
+        return buffer_mode(mode, argv)
     stdin_mode = "--stdin" in argv
 
     if stdin_mode:
@@ -335,6 +410,13 @@ def do_convert(mode):
     terminal = any(h in klass for h in TERMINAL_HINTS)
     log("mode=%s class=%r terminal=%s" % (mode, klass, terminal))
     mark("win")
+
+    # В терминале выделение терминальное, а вставка идёт в курсор: заменить его
+    # нельзя. Там работает правка буфера приложения (Ctrl+Shift+F1 / Ctrl+F1),
+    # а сюда лезть нельзя: Ctrl+C уходит в приложение как SIGINT, Ctrl+V ничего
+    # не делает, и записанный результат затирается восстановлением буфера.
+    if terminal or not address or not klass:
+        return 0
 
     original = read_clip() or b""
     baseline = original  # с чем сравниваем буфер, чтобы понять «скопировалось»

@@ -1,0 +1,79 @@
+diff --git i/hermes_cli/cli_tui_mixin.py w/hermes_cli/cli_tui_mixin.py
+index 8c17eca074..93eafbfc59 100644
+--- i/hermes_cli/cli_tui_mixin.py
++++ w/hermes_cli/cli_tui_mixin.py
+@@ -352,6 +352,74 @@ class CLITuiMixin:
+ 
+     def _register_extra_tui_keybindings(self, kb, *, input_area) -> None:
+         """Extension hook: wrapper CLIs add bindings to ``kb`` (``input_area`` is the main TextArea)."""
++        self._bind_text_conv(kb, input_area)
++
++    def _bind_text_conv(self, kb, input_area) -> None:
++        """Ctrl+Shift+F1 / Ctrl+F1 — раскладка и регистр слова под курсором.
++
++        В терминале выделение терминальное, и вставка не заменяет его, поэтому
++        правим буфер композера. Таблицы берём из установленного text-conv: одно
++        правило конвертации на GUI и TUI.
++        """
++        import runpy
++        from pathlib import Path
++
++        from prompt_toolkit.document import Document
++        from prompt_toolkit.filters import Condition, emacs_mode, has_focus
++        from prompt_toolkit.selection import SelectionType
++
++        from cli import logger
++
++        script = Path.home() / ".local" / "bin" / "text-conv"
++        try:
++            core = runpy.run_path(str(script), run_name="text_conv")
++        except Exception as exc:  # noqa: BLE001 — без text-conv клавиш просто нет
++            logger.debug("text-conv: не загружен (%s)", exc)
++            return
++        prepare = core.get("prepare_buffer_edit")
++        switch = core.get("switch_keyboard_layout")
++        if not callable(prepare):
++            logger.warning("text-conv: нет prepare_buffer_edit, TUI-клавиши выключены")
++            return
++        buf = input_area.buffer
++        enabled = has_focus(buf) & emacs_mode & Condition(
++            lambda: not buf.read_only()
++            and not (
++                self._clarify_state
++                or self._approval_state
++                or self._secret_state
++                or self._sudo_state
++                or self._connection_state
++                or self._slash_confirm_state
++                or self._model_picker_state
++                or self._command_palette_state
++            )
++        )
++
++        def apply(mode):
++            selection = buf.selection_state
++            if selection is not None and selection.type != SelectionType.CHARACTERS:
++                return
++            point = buf.cursor_position
++            anchor = selection.original_cursor_position if selection else None
++            edit = prepare(buf.text, point, mode, anchor)
++            if not edit:
++                return
++            new_text, direction = edit
++            buf.save_to_undo_stack()
++            buf.set_document(Document(new_text, cursor_position=point))
++            if selection is not None:
++                buf.selection_state = selection
++            if mode == "layout" and callable(switch):
++                switch(direction)
++            self._invalidate(min_interval=0.0)
++
++        kb.add("c-f13", filter=enabled, save_before=lambda event: False)(
++            lambda event: apply("layout")
++        )
++        kb.add("c-f1", filter=enabled, save_before=lambda event: False)(
++            lambda event: apply("case")
++        )
+ 
+     def _build_tui_layout_children(
+         self,
