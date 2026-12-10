@@ -1,9 +1,11 @@
 # text-conv в readline: правка слова под курсором без буфера обмена.
 #
-#   Ctrl+Shift+F1  раскладка (ghbdtn -> привет)
+#   Ctrl+F2        раскладка (ghbdtn -> привет)
 #   Ctrl+F1        регистр   (Привет -> пРИВЕТ)
 #
-# Клавиши приходят как ESC[1;6P и ESC[1;5P (см. `herdr pane send-keys ...`).
+# Клавиши приходят как ESC[1;5Q и ESC[1;5P (см. `herdr pane send-keys ...`).
+# Shift+F1 не используем: терминалы превращают Shift+F-клавиши в F13–F24,
+# а herdr держит F13 за переключение воркспейса.
 # Подключение из ~/.bashrc:
 #   [[ -r ~/Work/text-conv/integrations/readline.bash ]] && source ~/Work/text-conv/integrations/readline.bash
 
@@ -29,5 +31,5 @@ _text_conv_buffer() {
     # правка равной длины: курсор остаётся на месте, выделение readline не трогаем
 }
 
-bind -m emacs-standard -x '"\e[1;6P": _text_conv_buffer layout'
+bind -m emacs-standard -x '"\e[1;5Q": _text_conv_buffer layout'
 bind -m emacs-standard -x '"\e[1;5P": _text_conv_buffer case'

@@ -35,7 +35,7 @@ cat <<EOF
 В терминале эти биндинги не работают (выделение там не редактируется). Для TUI:
 
   bash:   source $here/integrations/readline.bash   (добавить в ~/.bashrc)
-          Ctrl+Shift+F1 — раскладка слова под курсором, Ctrl+F1 — регистр
+          Ctrl+F2 — раскладка слова под курсором, Ctrl+F1 — регистр
   Hermes: git apply $here/integrations/hermes-tui-keys.patch
           в ~/.hermes/hermes-agent, затем перезапустить CLI
 

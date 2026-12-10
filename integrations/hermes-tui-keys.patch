@@ -1,5 +1,5 @@
 diff --git i/hermes_cli/cli_tui_mixin.py w/hermes_cli/cli_tui_mixin.py
-index 8c17eca074..1469929c34 100644
+index 8c17eca074..be81e47d97 100644
 --- i/hermes_cli/cli_tui_mixin.py
 +++ w/hermes_cli/cli_tui_mixin.py
 @@ -352,6 +352,100 @@ class CLITuiMixin:
@@ -94,7 +94,7 @@ index 8c17eca074..1469929c34 100644
 +            self._text_conv_last = (new_text, lo, hi, old, mode, direction)
 +            self._invalidate(min_interval=0.0)
 +
-+        kb.add("c-f13", filter=enabled, save_before=lambda event: False)(
++        kb.add("c-f2", filter=enabled, save_before=lambda event: False)(
 +            lambda event: apply("layout")
 +        )
 +        kb.add("c-f1", filter=enabled, save_before=lambda event: False)(
