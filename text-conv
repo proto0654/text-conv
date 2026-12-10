@@ -158,10 +158,11 @@ def transform(text, mode):
 def prepare_buffer_edit(text, point, mode, anchor=None):
     """Правка строки ввода приложения (readline/prompt_toolkit) без буфера обмена.
 
-    Возвращает (new_text, direction) или None. Меняется только слово, касающееся
-    курсора (или выделение anchor..point). Длина обязана сохраниться: иначе
-    поедут курсор и выделение. Результат обязан быть обратимым тем же тоглом —
-    иначе @ -> " -> Э или Straße -> sTRASSE -> Strasse тихо портили бы текст.
+    Возвращает (new_text, lo, hi, old, direction) или None. Меняется только
+    слово, касающееся курсора (или выделение anchor..point). Длина обязана
+    сохраниться: иначе поедут курсор и выделение. Результат обязан быть
+    обратимым тем же тоглом — иначе @ -> " -> Э или Straße -> sTRASSE ->
+    Strasse тихо портили бы текст.
     """
     if mode not in TOGGLES or not 0 <= point <= len(text):
         return None
@@ -182,7 +183,7 @@ def prepare_buffer_edit(text, point, mode, anchor=None):
     back, _ = transform(out, mode)
     if back != old:
         return None
-    return text[:lo] + out + text[hi:], how
+    return text[:lo] + out + text[hi:], lo, hi, old, how
 
 
 # --- работа с буфером обмена -------------------------------------------------
@@ -350,7 +351,7 @@ def buffer_mode(mode, argv):
     if edit is None:
         log("buffer noop: mode=%s point=%d" % (mode, point))
         return 3
-    out, direction = edit
+    out, _lo, _hi, _old, direction = edit
     if mode == "layout" and "--switch" in argv:
         switch_keyboard_layout(direction)
     sys.stdout.write(out)

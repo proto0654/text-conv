@@ -1,8 +1,8 @@
 diff --git i/hermes_cli/cli_tui_mixin.py w/hermes_cli/cli_tui_mixin.py
-index 8c17eca074..93eafbfc59 100644
+index 8c17eca074..1469929c34 100644
 --- i/hermes_cli/cli_tui_mixin.py
 +++ w/hermes_cli/cli_tui_mixin.py
-@@ -352,6 +352,74 @@ class CLITuiMixin:
+@@ -352,6 +352,100 @@ class CLITuiMixin:
  
      def _register_extra_tui_keybindings(self, kb, *, input_area) -> None:
          """Extension hook: wrapper CLIs add bindings to ``kb`` (``input_area`` is the main TextArea)."""
@@ -36,6 +36,7 @@ index 8c17eca074..93eafbfc59 100644
 +            logger.warning("text-conv: нет prepare_buffer_edit, TUI-клавиши выключены")
 +            return
 +        buf = input_area.buffer
++        self._text_conv_last: tuple | None = None
 +        enabled = has_focus(buf) & emacs_mode & Condition(
 +            lambda: not buf.read_only()
 +            and not (
@@ -51,21 +52,46 @@ index 8c17eca074..93eafbfc59 100644
 +        )
 +
 +        def apply(mode):
++            try:
++                _apply(mode)
++            except Exception as exc:  # noqa: BLE001 — композер не должен падать от правки
++                logger.warning("text-conv: правка не удалась: %s", exc)
++
++        def _apply(mode):
 +            selection = buf.selection_state
 +            if selection is not None and selection.type != SelectionType.CHARACTERS:
 +                return
 +            point = buf.cursor_position
++            last = self._text_conv_last
++            # Повторное нажатие на том же тексте возвращает исходный отрезок:
++            # выделение после правки снимается, иначе одна буква стёрла бы фразу.
++            if (
++                selection is None
++                and last is not None
++                and last[4] == mode
++                and buf.text == last[0]
++                and point == last[2]
++            ):
++                new_text, lo, hi, old, _mode, direction = last
++                buf.save_to_undo_stack()
++                buf.set_document(
++                    Document(new_text[:lo] + old + new_text[hi:], cursor_position=hi)
++                )
++                if mode == "layout" and callable(switch):
++                    switch("ru->en" if direction == "en->ru" else "en->ru")
++                self._text_conv_last = None
++                self._invalidate(min_interval=0.0)
++                return
 +            anchor = selection.original_cursor_position if selection else None
 +            edit = prepare(buf.text, point, mode, anchor)
 +            if not edit:
 +                return
-+            new_text, direction = edit
++            new_text, lo, hi, old, direction = edit
 +            buf.save_to_undo_stack()
-+            buf.set_document(Document(new_text, cursor_position=point))
-+            if selection is not None:
-+                buf.selection_state = selection
++            buf.set_document(Document(new_text, cursor_position=hi))
 +            if mode == "layout" and callable(switch):
 +                switch(direction)
++            self._text_conv_last = (new_text, lo, hi, old, mode, direction)
 +            self._invalidate(min_interval=0.0)
 +
 +        kb.add("c-f13", filter=enabled, save_before=lambda event: False)(
