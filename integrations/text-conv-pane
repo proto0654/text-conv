@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Сменить раскладку всего ввода в активной панели herdr.
+
+Хоткей — Hyprland `SUPER`-независимый CTRL+SHIFT+F1 (`~/.config/hypr/bindings.lua`),
+скрипт сам находит панель в herdr через API и шлёт ей клавиши. Раскладку
+конвертирует установленный `text-conv` (та же таблица, что в GUI и TUI):
+
+  hermes   выделить всё (Ctrl+Shift+Home) → Ctrl+F2 (раскладка)
+  bash     Ctrl+F3 — строка readline целиком (text-conv --buffer --all)
+  codex    текст композера читается с экрана панели, Ctrl+U-очистка/Backspace,
+           обратно конвертированный текст (своей команды у Codex нет)
+  opencode то же для композера OpenCode (Shift+Home выделяет строку, текст
+           заменяет выделение)
+
+В остальных панелях просто уведомление, что здесь нечем. Можно передать id
+панели первым аргументом (для проверки из скрипта) — без проверки активного
+окна Hyprland.
+
+Лог: ~/.cache/text-conv-pane.log
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERDR = os.environ.get("HERDR_BIN_PATH") or "herdr"
+TEXT_CONV = os.environ.get("TEXT_CONV_BIN") or str(Path.home() / ".local" / "bin" / "text-conv")
+LOG = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "text-conv-pane.log"
+
+
+def log(msg: str) -> None:
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with LOG.open("a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
+    except OSError:
+        pass
+
+
+def run(argv: list[str], timeout: float = 3.0) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log(f"ошибка запуска {argv[0]}: {exc}")
+        return None
+
+
+def snapshot() -> dict | None:
+    r = run([HERDR, "api", "snapshot"])
+    if not r or r.returncode != 0:
+        return None
+    try:
+        return json.loads(r.stdout)["result"]["snapshot"]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def notify(title: str, body: str) -> None:
+    run([HERDR, "notification", "show", title, "--body", body])
+
+
+def active_window_class() -> str:
+    r = run(["hyprctl", "activewindow", "-j"])
+    if not r or r.returncode != 0:
+        return ""
+    try:
+        return str(json.loads(r.stdout).get("class") or "")
+    except ValueError:
+        return ""
+
+
+def pane_screen(pane: str) -> list[str]:
+    r = run([HERDR, "pane", "read", pane, "--source", "visible", "--lines", "80", "--format", "text"])
+    if not r or r.returncode != 0:
+        return []
+    return r.stdout.splitlines()
+
+
+def convert(text: str) -> str | None:
+    """text-conv --buffer --all: строка целиком + переключение системной раскладки.
+
+    None — менять нечего или ошибка (исходный текст остаётся как был).
+    """
+    try:
+        p = subprocess.run(
+            [TEXT_CONV, "layout", "--buffer", "--all", "--point", "0", "--switch"],
+            input=text, capture_output=True, text=True, timeout=4,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        log(f"text-conv: {exc}")
+        return None
+    if p.returncode != 0:
+        return None
+    return p.stdout
+
+
+def keys(pane: str, *names: str) -> None:
+    run([HERDR, "pane", "send-keys", pane, *names])
+
+
+def text(pane: str, value: str) -> None:
+    run([HERDR, "pane", "send-text", pane, value])
+
+
+def codex_composer(pane: str) -> str | None:
+    """Строка(и) композера Codex внизу панели: «› текст», продолжения — «  текст»."""
+    lines = pane_screen(pane)
+    for i in range(len(lines) - 1, -1, -1):
+        m = re.match(r"^› ?(.*)$", lines[i])
+        if not m:
+            continue
+        first = m.group(1)
+        if first.strip() == "Ask Codex to do anything":
+            return ""
+        parts = [first]
+        for nxt in lines[i + 1:]:
+            if not nxt.startswith("  ") or not nxt.strip():
+                break
+            parts.append(nxt[2:])
+        return "\n".join(parts)
+    return None
+
+
+def replace_codex(pane: str, old: str, new: str) -> bool:
+    # Backspace'ами с конца: Ctrl+U в Codex режет только до начала текущей строки
+    n = len(old)
+    for start in range(0, n, 200):
+        keys(pane, *(["backspace"] * min(200, n - start)))
+    time.sleep(0.08)
+    chunks = new.split("\n")
+    for idx, chunk in enumerate(chunks):
+        if idx:
+            keys(pane, "ctrl+j")
+            time.sleep(0.02)
+        if chunk:
+            text(pane, chunk)
+    return True
+
+
+def opencode_composer(pane: str) -> str | None:
+    """Текст в рамке ┃ композера OpenCode (нижний блок экрана)."""
+    lines = pane_screen(pane)
+    block: list[str] = []
+    out: list[str] = []
+    # идём с конца: последний непрерывный блок строк с ┃ (рамка ввода)
+    for ln in reversed(lines):
+        if "┃" in ln:
+            block.append(ln)
+        elif block:
+            break
+    if not block:
+        return None
+    contents: list[str] = []
+    for ln in reversed(block):
+        after = ln.split("┃", 1)[1]
+        content = after[2:] if after.startswith("  ") else after.strip()
+        contents.append(content)
+    # внутри рамки: пустая строка, текст, пустая, «Build · …» статус
+    body: list[str] = []
+    started = False
+    for content in contents:
+        stripped = content.strip()
+        if not stripped:
+            if started:
+                break
+            continue
+        if " · " in stripped and not started:
+            break
+        if stripped.startswith("Ask anything"):
+            continue
+        started = True
+        body.append(content)
+    if not body:
+        return ""
+    out = body
+    return "\n".join(out)
+
+
+def replace_opencode(pane: str, old: str, new: str) -> bool:
+    # Shift+Home выделяет строку до начала, набор заменяет выделение
+    text(pane, "\x1b[1;2H")
+    time.sleep(0.08)
+    chunks = new.split("\n")
+    if len(chunks) > 1:
+        notify("text-conv", "opencode: многострочный ввод — не поддерживается")
+        return False
+    text(pane, new)
+    return True
+
+
+def main() -> int:
+    arg_pane = sys.argv[1] if len(sys.argv) > 1 else ""
+    if not arg_pane and "herdr" not in active_window_class().lower():
+        log(f"пропуск: активное окно {active_window_class()!r} не herdr")
+        return 0
+    snap = snapshot()
+    if not snap:
+        log("herdr api snapshot недоступен")
+        return 1
+    pane = arg_pane or snap.get("focused_pane_id")
+    if not pane:
+        notify("text-conv", "herdr: не нашёл активную панель")
+        return 1
+    pinfo = next((p for p in snap.get("panes", []) if p.get("pane_id") == pane), {})
+    agent = pinfo.get("agent") or ""
+    if not agent:
+        r = run([HERDR, "pane", "process-info", "--pane", pane])
+        if r and r.returncode == 0:
+            try:
+                procs = json.loads(r.stdout)["result"]["process_info"]["foreground_processes"]
+                names = [str(p.get("name") or "") for p in procs]
+            except (ValueError, KeyError, TypeError):
+                names = []
+            if any("bash" in n for n in names):
+                agent = "bash"
+            elif any(n in ("zsh", "fish") for n in names):
+                agent = names[0]
+    log(f"панель {pane}: harness={agent or 'unknown'}")
+
+    if agent == "hermes":
+        # выделить всё (Ctrl+Shift+Home) и Ctrl+F2 — раскладка в композере Hermes
+        text(pane, "\x1b[1;6H")
+        time.sleep(0.08)
+        keys(pane, "ctrl+f2")
+        return 0
+    if agent == "bash":
+        # Ctrl+F3 в readline: text-conv layout --buffer --all (вся строка)
+        keys(pane, "ctrl+f3")
+        return 0
+    if agent == "codex":
+        old = codex_composer(pane)
+        if old is None:
+            notify("text-conv", "codex: не нашёл поле ввода на экране")
+            return 1
+        if not old:
+            return 0
+        new = convert(old)
+        if new is None or new == old:
+            log("codex: менять нечего")
+            return 0
+        replace_codex(pane, old, new)
+        return 0
+    if agent == "opencode":
+        old = opencode_composer(pane)
+        if old is None:
+            notify("text-conv", "opencode: не нашёл поле ввода на экране")
+            return 1
+        if not old:
+            return 0
+        new = convert(old)
+        if new is None or new == old:
+            log("opencode: менять нечего")
+            return 0
+        replace_opencode(pane, old, new)
+        return 0
+    if agent in ("zsh", "fish"):
+        notify("text-conv", f"{agent}: биндинг добавлен только для bash")
+        return 0
+    notify("text-conv", f"{agent or 'эта панель'}: смена раскладки не поддерживается")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

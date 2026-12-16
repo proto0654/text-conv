@@ -12,7 +12,8 @@
            (для отладки и тестов)
 
   --buffer править строку ввода приложения: текст целиком на stdin, курсор в
-           --point N, выделение от --anchor M; печатает новую строку, --switch
+           --point N, выделение от --anchor M; --all берёт всю строку целиком
+           (без выделения и слова); печатает новую строку, --switch
            переключает системную раскладку. Ничего не печатает и выходит 3,
            если менять нечего. Так работают клавиши в TUI (bash, Hermes CLI).
 
@@ -155,18 +156,20 @@ def transform(text, mode):
     return out, how
 
 
-def prepare_buffer_edit(text, point, mode, anchor=None):
+def prepare_buffer_edit(text, point, mode, anchor=None, whole=False):
     """Правка строки ввода приложения (readline/prompt_toolkit) без буфера обмена.
 
-    Возвращает (new_text, lo, hi, old, direction) или None. Меняется только
-    слово, касающееся курсора (или выделение anchor..point). Длина обязана
-    сохраниться: иначе поедут курсор и выделение. Результат обязан быть
-    обратимым тем же тоглом — иначе @ -> " -> Э или Straße -> sTRASSE ->
+    Возвращает (new_text, lo, hi, old, direction) или None. Меняется слово,
+    касающееся курсора, выделение anchor..point или, с whole=True, вся строка.
+    Длина обязана сохраниться: иначе поедут курсор и выделение. Результат обязан
+    быть обратимым тем же тоглом — иначе @ -> " -> Э или Straße -> sTRASSE ->
     Strasse тихо портили бы текст.
     """
     if mode not in TOGGLES or not 0 <= point <= len(text):
         return None
-    if anchor is not None and 0 <= anchor <= len(text):
+    if whole:
+        lo, hi = 0, len(text)
+    elif anchor is not None and 0 <= anchor <= len(text):
         lo, hi = (anchor, point) if anchor <= point else (point, anchor)
     else:
         lo = hi = point
@@ -347,7 +350,7 @@ def buffer_mode(mode, argv):
     if point is None:
         print("--buffer требует --point N", file=sys.stderr)
         return 2
-    edit = prepare_buffer_edit(sys.stdin.read(), point, mode, opt("--anchor"))
+    edit = prepare_buffer_edit(sys.stdin.read(), point, mode, opt("--anchor"), "--all" in argv)
     if edit is None:
         log("buffer noop: mode=%s point=%d" % (mode, point))
         return 3
