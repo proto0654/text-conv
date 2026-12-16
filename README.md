@@ -113,7 +113,8 @@ Ctrl выбран из-за вставки через `wtype`. Удержанн�
 - `Ctrl+Shift+F1` — раскладка **всего ввода** в активной панели herdr, в любом
   харнессе: скрипт `text-conv-pane` (Hyprland-биндинг) смотрит
   `herdr api snapshot` и шлёт панели её клавиши/текст:
-  - Hermes CLI — `Ctrl+Shift+Home` (выделить всё) → `Ctrl+F2`;
+  - Hermes CLI — `Ctrl+F4`: есть выделение (Shift+стрелки, Shift+Home/End,
+    Ctrl+Shift+Home/End) — правит только его, нет — весь ввод целиком;
   - bash — `Ctrl+F3` (вся строка readline);
   - Codex CLI — текст композера читается с экрана панели, очистка Backspace,
     возврат конвертированного (`Ctrl+U` в Codex режет только строку);
@@ -139,7 +140,8 @@ o.bind("CTRL + SHIFT + F1", "Сменить раскладку всего вво
   `_register_extra_tui_keybindings`), файл патча — `integrations/hermes-tui-keys.patch`.
   Работает после перезапуска CLI. Правится слово под курсором или выделение
   (`Shift+стрелки`, `Shift+Home/End`, `Ctrl+Shift+Home/End`), повторное нажатие
-  возвращает отрезок целиком.
+  возвращает отрезок целиком. `Ctrl+F4` — выделение, если оно есть, иначе весь
+  ввод (его жмёт herdr-хоткей `Ctrl+Shift+F1`).
 - **OpenCode / Codex CLI** — своих команд «сменить раскладку» у них нет; через
   `Ctrl+Shift+F1` (herdr + `text-conv-pane`) работает разбор композера с экрана
   для обоих, см. выше.

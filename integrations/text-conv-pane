@@ -5,7 +5,7 @@
 скрипт сам находит панель в herdr через API и шлёт ей клавиши. Раскладку
 конвертирует установленный `text-conv` (та же таблица, что в GUI и TUI):
 
-  hermes   выделить всё (Ctrl+Shift+Home) → Ctrl+F2 (раскладка)
+  hermes   Ctrl+F4: выделение (если есть) или весь ввод целиком (патч Hermes)
   bash     Ctrl+F3 — строка readline целиком (text-conv --buffer --all)
   codex    текст композера читается с экрана панели, Ctrl+U-очистка/Backspace,
            обратно конвертированный текст (своей команды у Codex нет)
@@ -224,10 +224,10 @@ def main() -> int:
     log(f"панель {pane}: harness={agent or 'unknown'}")
 
     if agent == "hermes":
-        # выделить всё (Ctrl+Shift+Home) и Ctrl+F2 — раскладка в композере Hermes
-        text(pane, "\x1b[1;6H")
-        time.sleep(0.08)
-        keys(pane, "ctrl+f2")
+        # Ctrl+F4 в патче Hermes: выделение (если есть) → его, иначе весь ввод.
+        # Старый CLI без этого биндинга ключ проигнорирует — тогда работает
+        # прежний путь: выделить всё Ctrl+Shift+Home → Ctrl+F2.
+        keys(pane, "ctrl+f4")
         return 0
     if agent == "bash":
         # Ctrl+F3 в readline: text-conv layout --buffer --all (вся строка)
