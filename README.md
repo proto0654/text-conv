@@ -115,7 +115,8 @@ Ctrl выбран из-за вставки через `wtype`. Удержанн�
   `herdr api snapshot` и шлёт панели её клавиши/текст:
   - Hermes CLI — `Ctrl+F4`: есть выделение (Shift+стрелки, Shift+Home/End,
     Ctrl+Shift+Home/End) — правит только его, нет — весь ввод целиком;
-  - bash — `Ctrl+F3` (вся строка readline);
+  - bash — `Ctrl+F3` (вся строка readline; выделения и мыши в readline нет,
+    слово под курсором — `Ctrl+F2`, регистр — `Ctrl+F1`);
   - Codex CLI — текст композера читается с экрана панели, очистка Backspace,
     возврат конвертированного (`Ctrl+U` в Codex режет только строку);
   - OpenCode — текст из рамки ввода, `Shift+Home` + конвертированный текст
