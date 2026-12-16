@@ -32,7 +32,7 @@ cat <<EOF
   o.bind("SHIFT + BREAK", "Сменить раскладку выделенного", "$target/text-conv layout", { release = true })
   o.bind("CTRL + code:127", "Инвертировать регистр выделенного", "$target/text-conv case")
   o.bind("CTRL + code:419", "Инвертировать регистр выделенного", "$target/text-conv case")
-  o.bind("CTRL + SHIFT + F1", "Сменить раскладку всего ввода (TUI herdr)", "$target/text-conv-pane")
+  o.bind("CTRL + SHIFT + F4", "Сменить раскладку всего ввода (TUI herdr)", "$target/text-conv-pane")
 
 В терминале эти биндинги не работают (выделение там не редактируется). Для TUI:
 

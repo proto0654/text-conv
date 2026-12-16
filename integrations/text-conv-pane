@@ -6,7 +6,7 @@
 конвертирует установленный `text-conv` (та же таблица, что в GUI и TUI):
 
   hermes   Ctrl+F4: выделение (если есть) или весь ввод целиком (патч Hermes)
-  bash     Ctrl+F3 — строка readline целиком (text-conv --buffer --all)
+  bash     Ctrl+F4 — строка readline целиком (text-conv --buffer --all)
   codex    текст композера читается с экрана панели, Ctrl+U-очистка/Backspace,
            обратно конвертированный текст (своей команды у Codex нет)
   opencode то же для композера OpenCode (Shift+Home выделяет строку, текст
@@ -230,8 +230,8 @@ def main() -> int:
         keys(pane, "ctrl+f4")
         return 0
     if agent == "bash":
-        # Ctrl+F3 в readline: text-conv layout --buffer --all (вся строка)
-        keys(pane, "ctrl+f3")
+        # Ctrl+F4 в readline: text-conv layout --buffer --all (вся строка)
+        keys(pane, "ctrl+f4")
         return 0
     if agent == "codex":
         old = codex_composer(pane)
